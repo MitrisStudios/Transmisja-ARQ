@@ -1,10 +1,20 @@
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays; // <-- DODANY IMPORT dla Arrays.copyOfRange
+
 public class Main {
-    public static void main(String[] args) {
-        // Mapa bitów ramki DATA
-        System.out.println("MAPA BITÓW RAMKI DATA:");
+    public static void main(String[] args) throws Exception {
+        byte[] dane = Files.readAllBytes(Path.of("dane.txt"));
+
+        if (dane.length > Frame.PAYLOAD_SIZE) {
+            System.out.println("Błąd: plik ma " + dane.length + " B, a pojedyncza ramka mieści maks. "
+                    + Frame.PAYLOAD_SIZE + " B.");
+            return;
+        }
+
+        System.out.println("MAPA BITÓW RAMKI DATA (wczytano " + dane.length + " B z pliku):");
         System.out.println("TYP: 0-7 | NR SEKW.: 8-23 | DŁUGOŚĆ: 24-31 | DANE: 32-455 | SUMA: 456-463\n");
 
-        String tekst = "Ala ma kota";
         ErrorDetector[] detektory = { new ParityDetector(), new Crc8Detector() };
 
         String[] nazwy = {
@@ -31,20 +41,22 @@ public class Main {
                 {40, 167}
         };
 
-        System.out.printf("%-12s | %-25s | %-14s | %s%n", "Kod", "Scenariusz", "Zmienione bity", "Wynik");
-        System.out.println("-".repeat(72));
+        // ZMIANA: dodana 5. kolumna "Odebrany tekst" i poszerzona linia oddzielająca
+        System.out.printf("%-12s | %-25s | %-14s | %-10s | %s%n",
+                "Kod", "Scenariusz", "Zmienione bity", "Wynik", "Odebrany tekst");
+        System.out.println("-".repeat(95));
 
         for (ErrorDetector detektor : detektory) {
             for (int i = 0; i < nazwy.length; i++) {
-                testuj(tekst, detektor, nazwy[i], pozycje[i]);
+                testuj(dane, detektor, nazwy[i], pozycje[i]);
             }
-            System.out.println("-".repeat(72));
+            System.out.println("-".repeat(95));
         }
     }
 
-    private static void testuj(String tekst, ErrorDetector detektor, String scenariusz, int... bity) {
+    private static void testuj(byte[] dane, ErrorDetector detektor, String scenariusz, int... bity) {
         // 1. Nadawca buduje ramkę i dokleja sumę kontrolną
-        Frame ramka = new Frame(Frame.DATA, 0, tekst.getBytes());
+        Frame ramka = new Frame(Frame.DATA, 0, dane);
         byte[] wyslane = ramka.toBytes(detektor);
 
         // 2. Kanał psuje wskazane bity na kopii ramki
@@ -67,6 +79,13 @@ public class Main {
             werdykt = "BŁĄD IMPLEMENTACJI";
         }
 
-        System.out.printf("%-12s | %-25s | %-14d | %s%n", detektor.getName(), scenariusz, roznice, werdykt);
+        // 5. <-- TUTAJ WKLEJONE 3 LINIJKI (podgląd surowych bajtów ładunku)
+        int len = Math.min(odebrane[3] & 0xFF, Frame.PAYLOAD_SIZE);
+        byte[] suroweDane = Arrays.copyOfRange(odebrane, Frame.HEADER_SIZE, Frame.HEADER_SIZE + len);
+        String odebranyTekst = new String(suroweDane).replaceAll("\\p{Cntrl}", "?");
+
+        // ZMIANA: dopisany odebranyTekst jako ostatni argument printf
+        System.out.printf("%-12s | %-25s | %-14d | %-10s | %s%n",
+                detektor.getName(), scenariusz, roznice, werdykt, odebranyTekst);
     }
 }
