@@ -1,3 +1,4 @@
+import Detection.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays; // <-- DODANY IMPORT dla Arrays.copyOfRange
