@@ -1,3 +1,9 @@
+package app;
+
+import arq.*;
+import channel.*;
+import frame.*;
+
 import Detection.*;
 import java.io.IOException;
 import java.io.PrintWriter;

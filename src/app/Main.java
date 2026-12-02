@@ -1,3 +1,8 @@
+package app;
+
+import channel.*;
+import frame.*;
+
 import Detection.*;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

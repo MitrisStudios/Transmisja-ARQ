@@ -1,3 +1,5 @@
+package arq;
+
 import java.util.Locale;
 
 /**

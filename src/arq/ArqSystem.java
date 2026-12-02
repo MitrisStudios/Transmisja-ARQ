@@ -1,3 +1,10 @@
+package arq;
+
+import channel.BscChannel;
+import channel.Channel;
+import frame.FileSplitter;
+import frame.Frame;
+
 import Detection.ErrorDetector;
 import java.io.ByteArrayOutputStream;
 import java.util.Arrays;

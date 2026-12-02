@@ -1,3 +1,5 @@
+package channel;
+
 /*
   Wspólny interfejs dla wszystkich modeli kanałów komunikacyjnych
   (ręczne błędy, kanał BSC, kanał Gilberta-Elliotta).

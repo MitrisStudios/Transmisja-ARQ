@@ -1,3 +1,5 @@
+package frame;
+
 import java.util.Arrays;
 import Detection.ErrorDetector;
 

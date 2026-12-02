@@ -1,3 +1,9 @@
+package app;
+
+import arq.*;
+import channel.*;
+import frame.*;
+
 import Detection.*;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
