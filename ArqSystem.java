@@ -31,14 +31,9 @@ public class ArqSystem {
     private final int maxAttempts;          // limit prób jednej ramki (żeby symulacja się nie zawiesiła)
     private boolean verbose = false;        // wypisywanie przebiegu krok po kroku
 
-    // Liczniki spoza obecnego SimulationStats (uzgodnione pola, które doda osoba B).
-    // Po scaleniu jej pracy wystarczy przepisać je do SimulationStats.
-    private int framesSent;          // wysłane ramki DATA, z retransmisjami
-    private int detectedErrors;      // ramki DATA odrzucone przez odbiorcę
-    private int detectedByHeader;    // z tego: kod przepuścił, złapała kontrola nagłówka
-    private long ackBits;            // bity ramek ACK/NACK (wliczone też w totalBits)
-    private int corruptedAcks;       // ACK/NACK odrzucone przez nadawcę
-    private int lostFrames;          // ramki, które nadawca uznał za dostarczone, a odbiorca ich nie przyjął
+    // Wszystkie uzgodnione liczniki trafiają do SimulationStats zwracanego przez transmit().
+    // Tu zostaje tylko to, czego SimulationStats nie ma:
+    private int detectedByHeader;    // ramki DATA, które kod przepuścił, a złapała kontrola nagłówka
     private boolean completed;       // czy cały plik został wysłany (bez przekroczenia limitu prób)
     private byte[] receivedData;     // plik złożony przez odbiorcę
 
@@ -67,6 +62,11 @@ public class ArqSystem {
     public SimulationStats transmit(byte[] data) {
         resetCounters();
         SimulationStats stats = new SimulationStats();
+        stats.protocol = "Stop-and-Wait";
+        stats.detector = detector.getName();
+        if (forwardChannel instanceof BscChannel bsc) {
+            stats.p = bsc.getP();      // przy innym kanale (np. ręcznym) p nie ma sensu - zostaje 0
+        }
         List<Frame> frames = FileSplitter.split(data);
 
         // Stan odbiorcy
@@ -90,7 +90,7 @@ public class ArqSystem {
                 }
 
                 // ---- NADAWCA -> kanał -> ODBIORCA ----
-                framesSent++;
+                stats.framesSent++;
                 if (attempt > 1) stats.retransmissions++;
                 stats.totalBits += sent.length * 8L;
                 byte[] received = forwardChannel.transmit(sent);
@@ -101,7 +101,7 @@ public class ArqSystem {
                 Frame reply;
 
                 if (got == null || got.type != Frame.DATA) {
-                    detectedErrors++;
+                    stats.detectedErrors++;
                     if (status == Frame.Status.INVALID_HEADER) detectedByHeader++;
                     reply = new Frame(Frame.NACK, expectedSeq, null);
                     log("  próba " + attempt + ": odbiorca - ramka uszkodzona ("
@@ -128,20 +128,20 @@ public class ArqSystem {
 
                 // ---- ODBIORCA -> kanał zwrotny -> NADAWCA ----
                 byte[] replyBytes = reply.toBytes(detector);
-                ackBits += replyBytes.length * 8L;
+                stats.ackBits += replyBytes.length * 8L;
                 stats.totalBits += replyBytes.length * 8L;
                 Frame answer = Frame.fromBytes(backwardChannel.transmit(replyBytes), detector);
 
                 // ---- NADAWCA ----
                 if (answer == null) {
-                    corruptedAcks++;
+                    stats.corruptedAcks++;
                     log("    nadawca - odpowiedź uszkodzona -> retransmisja");
                 } else if (answer.type == Frame.ACK && answer.seqNum == frame.seqNum) {
                     log("    nadawca - ACK " + answer.seqNum + " -> następna ramka");
                     if (deliveredFrames == deliveredBefore) {
                         // Nadawca idzie dalej, choć odbiorca w czasie tej wymiany niczego nie przyjął
                         // (np. niewykryty błąd zamienił NACK w ACK)
-                        lostFrames++;
+                        stats.lostFrames++;
                         log("    UWAGA: odbiorca nie przyjął tej ramki - ramka zgubiona!");
                     }
                     break;
@@ -162,12 +162,7 @@ public class ArqSystem {
     }
 
     private void resetCounters() {
-        framesSent = 0;
-        detectedErrors = 0;
         detectedByHeader = 0;
-        ackBits = 0;
-        corruptedAcks = 0;
-        lostFrames = 0;
         completed = false;
         receivedData = null;
     }
@@ -176,13 +171,8 @@ public class ArqSystem {
         if (verbose) System.out.println(text);
     }
 
-    // Gettery liczników spoza SimulationStats (do przeniesienia po scaleniu pracy osoby B)
-    public int getFramesSent()       { return framesSent; }
-    public int getDetectedErrors()   { return detectedErrors; }
+    // Wyniki spoza SimulationStats (dotyczą ostatniego wywołania transmit)
     public int getDetectedByHeader() { return detectedByHeader; }
-    public long getAckBits()         { return ackBits; }
-    public int getCorruptedAcks()    { return corruptedAcks; }
-    public int getLostFrames()       { return lostFrames; }
     public boolean isCompleted()     { return completed; }
     public byte[] getReceivedData()  { return receivedData == null ? null : receivedData.clone(); }
 }
