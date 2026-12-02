@@ -5,3 +5,6 @@ out/
 # Pliki IntelliJ
 .idea/
 *.iml
+
+# wyniki testow
+wyniki/
