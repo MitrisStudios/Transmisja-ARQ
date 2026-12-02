@@ -1,7 +1,20 @@
 import java.util.Arrays;
 import Detection.ErrorDetector;
 
+/*
+  Ramka transmisyjna: Block-Aligned Hybrid z wirtualnym dopełnieniem.
 
+  Co leci przez kanał (tylko dane użyteczne, bez dopełnienia):
+    | TYP 1 B | NR SEKW. 2 B | DŁUGOŚĆ 1 B | DANE: DŁUGOŚĆ bajtów | SUMA KONTROLNA |
+
+  Z czego liczona jest suma kontrolna (ciało ramki, zawsze 57 B):
+    | nagłówek 4 B | DANE dopełnione zerami do 53 B |
+
+  Dopełnienia nie wysyłamy - nadawca i odbiorca dopisują zera u siebie
+  w ten sam sposób (getBody). Dzięki temu ciało zawsze ma 57 B = 8 bloków
+  po 57 bitów dla kodu Hamminga (63,57), a kanałem leci tylko to, co potrzebne.
+  Dotyczy to też ramek ACK/NACK (DŁUGOŚĆ = 0).
+*/
 public class Frame {
     public static final byte DATA = 0;
     public static final byte ACK  = 1;
@@ -11,11 +24,23 @@ public class Frame {
     // Ciało ramki = 4 B nagłówka + 53 B danych = 57 B = 456 bitów
     // = dokładnie 8 bloków po 57 bitów dla cyklicznego kodu Hamminga (63,57).
     public static final int PAYLOAD_SIZE = 53;
+    public static final int BODY_SIZE = HEADER_SIZE + PAYLOAD_SIZE;
+
+    /*
+      Wynik sprawdzenia odebranej ramki. Rozróżniamy, KTO wykrył błąd:
+        OK             - suma kontrolna się zgadza i pola mają sens
+        CHECKSUM_FAIL  - błąd wykrył KOD DETEKCYJNY (suma się nie zgadza)
+        INVALID_HEADER - suma się zgodziła (kod PRZEPUŚCIŁ błąd), ale pola
+                         nagłówka nie mają sensu - błąd złapała dopiero kontrola ramki
+      Dzięki temu w eksperymentach można osobno mierzyć skuteczność samego kodu
+      i skuteczność całego odbiornika.
+    */
+    public enum Status { OK, CHECKSUM_FAIL, INVALID_HEADER }
 
     public byte type;
     public int seqNum;
     public int dataLen;
-    public byte[] payload;
+    public byte[] payload;   // dla DATA zawsze PAYLOAD_SIZE bajtów (dane + zera), dla ACK/NACK pusta
     public byte[] checksum;
 
     public Frame(byte type, int seqNum, byte[] rawData) {
@@ -31,70 +56,101 @@ public class Frame {
 
         if (type == DATA && rawData != null) {
             this.dataLen = rawData.length;
-            this.payload = Arrays.copyOf(rawData, PAYLOAD_SIZE); // dopełnia zerami do PAYLOAD_SIZE bajtów
+            this.payload = Arrays.copyOf(rawData, PAYLOAD_SIZE); // dopełnia zerami (tylko w pamięci, nie w kanale)
         } else {
             this.dataLen = 0;
             this.payload = new byte[0];
         }
     }
 
-    // Część chroniona sumą kontrolną (4 bajty nagłówka + dane)
+    // Ciało ramki chronione sumą kontrolną: nagłówek + dane dopełnione zerami.
+    // Zawsze BODY_SIZE (57) bajtów - także dla ACK/NACK.
     public byte[] getBody() {
-        byte[] body = new byte[HEADER_SIZE + payload.length];
+        byte[] body = new byte[BODY_SIZE]; // nowa tablica jest wypełniona zerami = dopełnienie
         body[0] = type;
         body[1] = (byte) (seqNum >> 8);
         body[2] = (byte) seqNum;
         body[3] = (byte) dataLen;
-        System.arraycopy(payload, 0, body, HEADER_SIZE, payload.length);
+        System.arraycopy(payload, 0, body, HEADER_SIZE, dataLen);
         return body;
     }
 
-    // Zamiana całej ramki na bajty do wysłania w kanał.
-    // Suma kontrolna jest liczona tutaj, z całego ciała (nagłówek + dane z dopełnieniem),
-    // więc nadawca i odbiorca zawsze używają tej samej procedury.
+    // Zamiana ramki na bajty do wysłania w kanał.
+    // Suma liczona z pełnego (dopełnionego) ciała, ale wysyłamy tylko nagłówek + dataLen bajtów danych.
     public byte[] toBytes(ErrorDetector detector) {
         byte[] body = getBody();
         int checksumLen = checksumBytes(detector);
         this.checksum = longToBytes(detector.calculate(body), checksumLen);
 
-        byte[] full = Arrays.copyOf(body, body.length + checksumLen);
-        System.arraycopy(checksum, 0, full, body.length, checksumLen);
+        int sentLen = HEADER_SIZE + dataLen;                       // bez dopełnienia
+        byte[] full = Arrays.copyOf(body, sentLen + checksumLen);  // nagłówek + dane + miejsce na sumę
+        System.arraycopy(checksum, 0, full, sentLen, checksumLen);
         return full;
     }
 
     // Odtworzenie ramki z bajtów odebranych z kanału.
-    // Zwraca null, jeśli wykryto błąd (symulacja liczy to jako "błąd wykryty").
-    //
-    // Kolejność jest ważna: najpierw sprawdzamy sumę kontrolną, dopiero potem czytamy pola.
-    // Dopóki suma nie jest sprawdzona, żadne pole (także typ) nie jest wiarygodne.
+    // Zwraca null, jeśli wykryto błąd (kodem albo kontrolą nagłówka).
     public static Frame fromBytes(byte[] bytes, ErrorDetector detector) {
+        Decoded d = decode(bytes, detector);
+        return d.status == Status.OK ? d.frame : null;
+    }
+
+    // To samo sprawdzenie co fromBytes, ale zwraca POWÓD odrzucenia (do statystyk).
+    public static Status check(byte[] bytes, ErrorDetector detector) {
+        return decode(bytes, detector).status;
+    }
+
+    private record Decoded(Status status, Frame frame) {}
+
+    // Kolejność jest ważna: najpierw suma kontrolna, dopiero potem odczyt pól.
+    // Dopóki suma nie jest sprawdzona, żadne pole (typ, długość) nie jest wiarygodne.
+    private static Decoded decode(byte[] bytes, ErrorDetector detector) {
         int checksumLen = checksumBytes(detector);
-        if (bytes == null || bytes.length < HEADER_SIZE + checksumLen) return null;
 
-        // 1. Podział: długość sumy kontrolnej wynika z detektora, a nie z (niesprawdzonego) nagłówka
-        int bodyLen = bytes.length - checksumLen;
-        byte[] body = Arrays.copyOf(bytes, bodyLen);
-        byte[] receivedChecksum = Arrays.copyOfRange(bytes, bodyLen, bytes.length);
+        // 0. Kontrola struktury na podstawie DŁUGOŚCI TABLICY (nie nagłówka).
+        //    Kanał nie zmienia długości tablicy, więc to łapie tylko błędy programisty.
+        if (bytes == null || bytes.length < HEADER_SIZE + checksumLen) {
+            return new Decoded(Status.INVALID_HEADER, null);
+        }
+        int receivedDataLen = bytes.length - HEADER_SIZE - checksumLen; // ile bajtów danych faktycznie przyszło
+        if (receivedDataLen > PAYLOAD_SIZE) {
+            return new Decoded(Status.INVALID_HEADER, null);
+        }
 
-        // 2. Weryfikacja
-        if (!detector.verify(body, bytesToLong(receivedChecksum))) return null;
+        // 1. Odbudowa ciała: nagłówek + odebrane dane + zera dopisane przez odbiorcę (wirtualne dopełnienie)
+        int sentLen = HEADER_SIZE + receivedDataLen;
+        byte[] body = new byte[BODY_SIZE];
+        System.arraycopy(bytes, 0, body, 0, sentLen);
+        byte[] receivedChecksum = Arrays.copyOfRange(bytes, sentLen, bytes.length);
 
-        // 3. Odczyt pól i sprawdzenie, czy mają sens
+        // 2. Weryfikacja sumy kontrolnej - tu działa KOD DETEKCYJNY
+        if (!detector.verify(body, bytesToLong(receivedChecksum))) {
+            return new Decoded(Status.CHECKSUM_FAIL, null);
+        }
+
+        // 3. Suma się zgadza - sprawdzamy, czy pola mają sens.
+        //    Jeśli nie, to kod przepuścił błąd, a złapała go dopiero ta kontrola.
         byte type = body[0];
-        if (type != DATA && type != ACK && type != NACK) return null;
-
-        int expectedPayload = (type == DATA) ? PAYLOAD_SIZE : 0;
-        if (bodyLen != HEADER_SIZE + expectedPayload) return null; // typ nie pasuje do długości ramki
-
+        if (type != DATA && type != ACK && type != NACK) {
+            return new Decoded(Status.INVALID_HEADER, null);
+        }
         int dataLen = body[3] & 0xFF;
-        if (dataLen > expectedPayload) return null;
+        if (dataLen != receivedDataLen) {
+            // pole DŁUGOŚĆ nie zgadza się z liczbą faktycznie odebranych bajtów danych
+            return new Decoded(Status.INVALID_HEADER, null);
+        }
+        if (type != DATA && dataLen != 0) {
+            // ACK/NACK nie niosą danych
+            return new Decoded(Status.INVALID_HEADER, null);
+        }
 
+        // 4. Budowa obiektu ramki
         int seqNum = ((body[1] & 0xFF) << 8) | (body[2] & 0xFF);
         Frame frame = new Frame(type, seqNum, null);
         frame.dataLen = dataLen;
-        frame.payload = Arrays.copyOfRange(body, HEADER_SIZE, bodyLen);
+        frame.payload = (type == DATA) ? Arrays.copyOfRange(body, HEADER_SIZE, BODY_SIZE) : new byte[0];
         frame.checksum = receivedChecksum;
-        return frame;
+        return new Decoded(Status.OK, frame);
     }
 
     // Ile pełnych bajtów zajmuje suma kontrolna (parzystość 1 bit -> 1 B, Hamming 48 bitów -> 6 B)
