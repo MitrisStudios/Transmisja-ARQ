@@ -6,5 +6,8 @@ out/
 .idea/
 *.iml
 
+# Ustawienia VS Code (zawierają lokalne ścieżki)
+.vscode/
+
 # wyniki testow
 wyniki/
