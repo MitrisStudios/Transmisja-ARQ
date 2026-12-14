@@ -16,6 +16,24 @@ import Detection.ErrorDetector;
   w ten sam sposób (getBody). Dzięki temu ciało zawsze ma 57 B = 8 bloków
   po 57 bitów dla kodu Hamminga (63,57), a kanałem leci tylko to, co potrzebne.
   Dotyczy to też ramek ACK/NACK (DŁUGOŚĆ = 0).
+
+  ROLA W PROJEKCIE - ramka to "koperta", w której wszystko podróżuje przez kanał:
+    - FileSplitter    tnie plik na ramki DATA (konstruktor),
+    - ArqSystem       nadawca: toBytes() -> kanał; odbiorca: check()/fromBytes(),
+                      odbiorca tworzy też ramki ACK/NACK i odsyła je tą samą drogą,
+    - Main, BscExperiment  testują pojedynczą ramkę.
+  Kod detekcyjny (ErrorDetector) jest podawany z zewnątrz - ramka nie wie, czy to
+  parzystość, czy CRC; pyta go tylko o rozmiar sumy (getChecksumBits) i o samą sumę.
+  Dzięki temu nowy kod (CRC-16, Hamming) nie wymaga żadnych zmian w tej klasie.
+
+  Mapa metod:
+    konstruktor        - ramka w pamięci (dane dopełnione zerami do 53 B)
+    getBody()          - 57-bajtowe ciało, z którego liczona jest suma
+    toBytes()          - NADAWCA: ramka -> bajty do kanału (bez dopełnienia)
+    fromBytes()        - ODBIORCA: bajty z kanału -> ramka albo null (błąd)
+    check()            - ODBIORCA: to samo sprawdzenie, ale zwraca powód odrzucenia
+    decode()           - wspólna logika fromBytes/check (kolejność sprawdzania)
+    getUsefulData()    - same dane pliku, bez zer dopełnienia
 */
 public class Frame {
     public static final byte DATA = 0;
@@ -39,11 +57,12 @@ public class Frame {
     */
     public enum Status { OK, CHECKSUM_FAIL, INVALID_HEADER }
 
-    public byte type;
-    public int seqNum;
-    public int dataLen;
+    // Pola ramki (odpowiadają polom nagłówka + danym + sumie)
+    public byte type;        // DATA / ACK / NACK
+    public int seqNum;       // numer sekwencyjny: w Stop-and-Wait 0 albo 1; w ACK/NACK - której ramki dotyczy
+    public int dataLen;      // ile bajtów danych jest UŻYTECZNYCH (0-53); reszta payload to zera
     public byte[] payload;   // dla DATA zawsze PAYLOAD_SIZE bajtów (dane + zera), dla ACK/NACK pusta
-    public byte[] checksum;
+    public byte[] checksum;  // suma kontrolna; wypełniana przez toBytes() albo przy odbiorze
 
     public Frame(byte type, int seqNum, byte[] rawData) {
         this.type = type;

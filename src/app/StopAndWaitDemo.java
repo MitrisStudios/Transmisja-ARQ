@@ -10,7 +10,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /*
-  Demonstracja Stop-and-Wait krok po kroku (na prezentację).
+  Demonstracja Stop-and-Wait krok po kroku.
 
   Wysyłamy krótki plik: 4 ramki, każda z czytelnym tekstem ("Ramka 0: ...").
   Błędy wstawiamy W KONKRETNYCH MOMENTACH (np. "druga ramka DATA", "drugi ACK"),
@@ -22,6 +22,20 @@ import java.util.Map;
     4. Niewykryty błąd w danych           - parzystość przepuszcza 2 błędy, CRC-8 nie
     5. NACK zamieniony w ACK              - przy numeracji 0/1 giną DWIE ramki
     6. Prawdziwy kanał BSC                - losowe błędy, jak w eksperymencie
+
+  Uruchomienie: java -cp out app.StopAndWaitDemo
+
+  Jak to jest zbudowane:
+    main()            - definicje scenariuszy: kod + kanał w przód + kanał zwrotny,
+    scenariusz()      - uruchamia ArqSystem z logiem (setVerbose) i wypisuje podsumowanie,
+    przygotujPlik()   - 4 linie tekstu, każda dopełniona do 53 B = dokładnie jedna ramka,
+    ScriptedChannel   - kanał psujący bity tylko przy wybranym przesłaniu
+                        (psuj(2, 23) = przy 2. przesłaniu przez ten kanał odwróć bit 23).
+  Log kroków (próba, ACK/NACK, duplikat, zgubiona ramka) wypisuje sam ArqSystem.
+
+  Własny scenariusz: dopisz w main() wywołanie scenariusz(...) z własnym ScriptedChannel.
+  Bity ramki DATA: 0-31 nagłówek, od 32 dane (pomocniczo bitDanych(bajt, bit)), na końcu suma.
+  Bity ramki ACK/NACK: 0-7 typ, 8-23 numer, 24-31 długość, 32-39 suma.
 */
 public class StopAndWaitDemo {
 

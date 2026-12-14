@@ -30,6 +30,17 @@ import java.util.Random;
   Wyniki:
     - konsola: średnie z przebiegów dla każdej kombinacji,
     - wyniki/wyniki_saw.csv: jeden wiersz na każdy przebieg.
+
+  Uruchomienie: java -cp out app.StopAndWaitExperiment
+
+  Jak to jest zbudowane:
+    main()         - pętle: kod x kanał zwrotny x p x przebieg; każdy przebieg to
+                     nowy ArqSystem z dwoma BscChannel i jedno wywołanie transmit(),
+    probyTeoria()  - wzór 1/(1-p)^(bity DATA + bity ACK) do porównania z symulacją,
+    dodaj()        - sumuje SimulationStats przebiegów, żeby policzyć średnie.
+
+  Co zmienić, żeby zbadać coś innego: stałe poniżej (rozmiar pliku, liczba przebiegów,
+  wartości p) albo tablicę detektory w main() (np. dopisać nowy kod).
 */
 public class StopAndWaitExperiment {
 

@@ -11,7 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /*
-  Klasyczny protokół ARQ Stop-and-Wait.
+  Protokół ARQ Stop-and-Wait.
 
   NADAWCA:  wysyła ramkę DATA (seq 0/1) i czeka na odpowiedź.
             - poprawny ACK z numerem tej ramki  -> następna ramka,
@@ -28,6 +28,24 @@ import java.util.List;
                  (bez tego nadawca w nieskończoność wysyłałby tę samą ramkę).
 
   Ramki ACK/NACK przechodzą przez osobny kanał zwrotny i też mogą się zepsuć.
+
+  ROLA W PROJEKCIE:
+    frame.FileSplitter  -> dzieli plik na ramki,
+    frame.Frame         -> zamiana ramek na bajty i sprawdzanie ich po odebraniu,
+    Detection.*         -> kod detekcyjny podany w konstruktorze (parzystość, CRC-8, ...),
+    channel.*           -> dwa kanały podane w konstruktorze (dowolne: BSC, ręczny, ...),
+    SimulationStats     -> wynik transmit(): liczniki do eksperymentów i CSV.
+  Korzystają z niej: app.StopAndWaitExperiment (wiele przebiegów, statystyki)
+  i app.StopAndWaitDemo (jeden przebieg z logiem, setVerbose(true)).
+
+  Jak użyć:
+    ArqSystem arq = new ArqSystem(new BscChannel(0.001, 1), new BscChannel(0.001, 2), new Crc8Detector());
+    SimulationStats s = arq.transmit(plik);
+    boolean ok = arq.isFileCorrect(plik);
+
+  Przebieg transmit() dla jednej próby (oznaczony w kodzie komentarzami ---- ... ----):
+    NADAWCA -> kanał w przód -> ODBIORCA (sprawdza, decyduje ACK/NACK)
+            -> kanał zwrotny -> NADAWCA (następna ramka albo retransmisja)
 */
 public class ArqSystem {
     public static final int DEFAULT_MAX_ATTEMPTS = 1000;

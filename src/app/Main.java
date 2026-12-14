@@ -12,8 +12,27 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+/*
+
+  Uruchomienie: java -cp out app.Main   (z głównego folderu projektu, czyta dane.txt)
+
+  Przebieg dla każdego kodu (parzystość, CRC-8) i każdego scenariusza:
+    1. Frame.toBytes        - nadawca buduje ramkę DATA z danymi i sumą kontrolną,
+    2. ManualErrorChannel   - kanał odwraca DOKŁADNIE wskazane bity (bez losowości),
+    3. Frame.fromBytes/check - odbiorca sprawdza ramkę i mówi, kto wykrył błąd,
+    4. wypisanie wiersza tabeli: ile bitów zmieniono, werdykt, co odbiorca przyjął.
+
+  Części pliku:
+    wczytajDane()   - skąd biorą się dane (dane.txt albo tekst domyślny, maks. 53 B),
+    mapaBitow()     - które numery bitów należą do którego pola ramki,
+    scenariusze()   - lista testów: CO psujemy (pozycje liczone względem pól ramki),
+    testuj()        - JAK testujemy jeden scenariusz (kroki 1-4 powyżej).
+
+  Żeby dodać własny scenariusz: dopisz lista.add(new Scenariusz("nazwa", bit1, bit2...))
+  w scenariusze(). Numer bitu = bajt * 8 + pozycja w bajcie (0 = najstarszy bit).
+*/
 public class Main {
-    private static final Path PLIK_DANYCH = Path.of("dane.txt");
+    private static final Path PLIK_DANYCH = Path.of("dane.txt");   // ścieżka względna = folder, z którego uruchamiamy
 
     // Używany, gdy nie ma pliku dane.txt. Ma ponad 16 B, żeby zmieścił się
     // scenariusz "2 bity odległe o 127" (oba bity muszą trafić w dane).
