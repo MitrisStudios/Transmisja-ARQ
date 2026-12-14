@@ -4,6 +4,14 @@ package Detection;
   Wspólny interfejs dla wszystkich kodów detekcyjnych (parzystość, CRC8/32, Hamming).
   Nadawca liczy sumę kontrolną przez calculate() i dopisuje ją do ramki,
   odbiorca sprawdza ją przez verify().
+
+  Gdzie jest używany: frame.Frame.toBytes() woła calculate() (nadawca),
+  frame.Frame.decode() woła verify() (odbiorca). Reszta programu tylko przekazuje
+  wybrany kod dalej (ArqSystem, eksperymenty) i czyta getName() do wyników.
+
+  Nowy kod (np. CRC-16, Hamming) = nowa klasa implementująca ten interfejs.
+  Ramka, kanały i protokół działają z nim bez zmian. Suma zwracana jest jako long,
+  więc mieści się do 64 bitów (Hamming dla 57 B ramki: 48 bitów).
  */
 public interface ErrorDetector {
 

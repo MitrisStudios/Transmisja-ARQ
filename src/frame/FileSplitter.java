@@ -19,6 +19,13 @@ import java.util.List;
   Przykład: plik 120 B -> ramka seq 0: bajty 0-52 (53 B)
                           ramka seq 1: bajty 53-105 (53 B)
                           ramka seq 0: bajty 106-119 (14 B)
+
+  ROLA W PROJEKCIE:
+    split()       - używa go ArqSystem.transmit() na samym początku: plik -> kolejka ramek do wysłania,
+    join()        - odwrotność split(); ArqSystem składa plik na bieżąco (dopisuje dane każdej
+                    przyjętej ramki), więc join() służy do składania z gotowej listy ramek
+                    i do sprawdzania kolejności numerów,
+    frameCount()  - liczba ramek bez tworzenia ich; używa StopAndWaitExperiment do wzoru teoretycznego.
 */
 public final class FileSplitter {
 
