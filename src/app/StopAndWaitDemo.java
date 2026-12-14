@@ -75,7 +75,7 @@ public class StopAndWaitDemo {
                 new ScriptedChannel().psuj(2, 6, 7));
 
         scenariusz("6. Kanał BSC, p = 0.003, CRC-8 (losowe błędy w obie strony)", plik, crc,
-                new BscChannel(0.003, 2), new BscChannel(0.003, 3));
+                new BscChannel(0.003, 7), new BscChannel(0.003, 8));
     }
 
     private static void scenariusz(String tytul, byte[] plik, ErrorDetector detektor,
