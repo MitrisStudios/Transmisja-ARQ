@@ -30,7 +30,8 @@ import java.util.function.Supplier;
                                         od nowych - dlatego okno GBN <= 7, a okno SR <= 4
                                         (GBN: ACK skumulowany ramki #4 potwierdza naraz #0..#4)
     5. Prawdziwy kanał BSC            - losowe błędy w obie strony, jak w eksperymencie
-  Na końcu tabela podsumowująca wszystkie scenariusze.
+  Na początku legenda (wypiszLegende(): linie logu + pola wyników ze wspólnej klasy app.Legenda),
+  na końcu tabela podsumowująca wszystkie scenariusze.
 
   Uruchomienie: java -cp out app.SlidingWindowDemo
 
@@ -60,6 +61,7 @@ public class SlidingWindowDemo {
         System.out.println("Plik do wysłania (" + plik.length + " B, " + RAMEK + " ramek po "
                 + Frame.PAYLOAD_SIZE + " B, numery 0..7 zawijają się):");
         wypiszPlik(plik);
+        wypiszLegende();
 
         scenariusz("1. Bez błędów", plik, crc,
                 ScriptedChannel::new, ScriptedChannel::new);
@@ -128,6 +130,31 @@ public class SlidingWindowDemo {
                 s.elapsedTime, ArqProtocol.DEFAULT_PROPAGATION_DELAY, s.throughput(), s.efficiency());
 
         return String.format("%7d %6d   %-4s ", s.framesSent, s.elapsedTime, ok ? "OK" : "ZŁY");
+    }
+
+    // Legenda logu GBN/SR + wspólna legenda pól wyników (klasa Legenda) + kolumny tabeli
+    private static void wypiszLegende() {
+        Legenda.wypiszNaglowek("LEGENDA - log przebiegu Go-Back-N i Selective Repeat");
+        Legenda.pole("[t=   1392]",       "chwila zdarzenia w czasach bitu (zegar nadawcy)");
+        Legenda.pole("wysyłam #3 (seq 3)", "nadawca wysyła ramkę: #3 = numer ramki w pliku (0, 1, 2, ...),");
+        Legenda.pole("",                  "seq 3 = numer w nagłówku = #3 mod 8 (ramka #8 ma seq 0)");
+        Legenda.pole("[powtórka 1]",      "to wysłanie jest retransmisją (która z kolei)");
+        Legenda.pole("| odbiorca (t=..)", "co zrobi odbiorca, gdy ramka do niego dotrze (o tej chwili):");
+        Legenda.podpole("przyjęta",                        "dane zapisane do pliku");
+        Legenda.podpole("przyjęta do bufora (brakuje #k)", "SR: ramka poza kolejnością odłożona, czeka na #k");
+        Legenda.podpole("oddaję do pliku #a..#b",          "SR: brakująca doszła, bufor trafia do pliku");
+        Legenda.podpole("uszkodzona -> NACK",              "błąd wykryty (kod albo nagłówek)");
+        Legenda.podpole("czekam na seq s, wyrzucam",       "GBN: ramka poza kolejnością - odrzucona");
+        Legenda.podpole("duplikat (już oddana)",           "SR: ramka przyjęta wcześniej, zgubił się ACK");
+        Legenda.pole("  nadawca: ...",    "(wcięte) nadawca obsługuje odpowiedź, która właśnie doszła:");
+        Legenda.podpole("potwierdzone #a..#b, okno #c..#d", "co potwierdzono i które ramki wolno mieć w drodze");
+        Legenda.podpole("odpowiedź uszkodzona - ignoruję",  "ACK/NACK doszedł przekłamany");
+        Legenda.pole("TIMEOUT ramki #k",  "potwierdzenie #k nie przyszło na czas -> GBN: cofa się do #k i wysyła");
+        Legenda.pole("",                  "wszystko od nowa; SR: powtarza tylko #k");
+        Legenda.pole("ACK s",             "GBN: \"mam wszystko przed s, czekam na s\" (skumulowany)");
+        Legenda.pole("",                  "SR:  \"mam ramkę o numerze s\" (pojedynczy)");
+        Legenda.wypiszPolaWynikow();
+        Legenda.pole("tabela na końcu",   "wysłane = wysłane DATA z powtórkami, czas = Czas, plik = Plik poprawny");
     }
 
     // 10 ramek, każda wypełniona dokładnie do 53 B, żeby jedna linia tekstu = jedna ramka
