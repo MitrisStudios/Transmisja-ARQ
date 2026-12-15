@@ -7,7 +7,7 @@ package Detection;
 
   Gdzie jest używany: frame.Frame.toBytes() woła calculate() (nadawca),
   frame.Frame.decode() woła verify() (odbiorca). Reszta programu tylko przekazuje
-  wybrany kod dalej (ArqSystem, eksperymenty) i czyta getName() do wyników.
+  wybrany kod dalej (protokoły ARQ, eksperymenty) i czyta getName() do wyników.
 
   Nowy kod (np. CRC-16, Hamming) = nowa klasa implementująca ten interfejs.
   Ramka, kanały i protokół działają z nim bez zmian. Suma zwracana jest jako long,

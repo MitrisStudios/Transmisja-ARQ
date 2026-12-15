@@ -6,8 +6,7 @@ import frame.*;
 
 import Detection.*;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Locale;
 
 /*
   Demonstracja Stop-and-Wait krok po kroku.
@@ -27,13 +26,13 @@ import java.util.Map;
 
   Jak to jest zbudowane:
     main()            - definicje scenariuszy: kod + kanał w przód + kanał zwrotny,
-    scenariusz()      - uruchamia ArqSystem z logiem (setVerbose) i wypisuje podsumowanie,
+    scenariusz()      - uruchamia StopAndWait z logiem (setVerbose) i wypisuje podsumowanie,
     przygotujPlik()   - 4 linie tekstu, każda dopełniona do 53 B = dokładnie jedna ramka,
-    ScriptedChannel   - kanał psujący bity tylko przy wybranym przesłaniu
-                        (psuj(2, 23) = przy 2. przesłaniu przez ten kanał odwróć bit 23).
-  Log kroków (próba, ACK/NACK, duplikat, zgubiona ramka) wypisuje sam ArqSystem.
+    skrypt()          - kanał channel.ScriptedChannel z wypisywaniem: psuje bity tylko przy
+                        wybranym przesłaniu (psuj(2, 23) = przy 2. przesłaniu odwróć bit 23).
+  Log kroków (próba, ACK/NACK, duplikat, zgubiona ramka) wypisuje sam StopAndWait.
 
-  Własny scenariusz: dopisz w main() wywołanie scenariusz(...) z własnym ScriptedChannel.
+  Własny scenariusz: dopisz w main() wywołanie scenariusz(...) z własnym skrypt().psuj(...).
   Bity ramki DATA: 0-31 nagłówek, od 32 dane (pomocniczo bitDanych(bajt, bit)), na końcu suma.
   Bity ramki ACK/NACK: 0-7 typ, 8-23 numer, 24-31 długość, 32-39 suma.
 */
@@ -51,28 +50,28 @@ public class StopAndWaitDemo {
         wypiszPlik(plik);
 
         scenariusz("1. Bez błędów", plik, crc,
-                new ScriptedChannel(), new ScriptedChannel());
+                skrypt(), skrypt());
 
         // 2. wysłanie DATA (ramka 1, pierwsza próba): 1 bit w danych
         scenariusz("2. Uszkodzona ramka DATA -> NACK -> retransmisja", plik, crc,
-                new ScriptedChannel().psuj(2, bitDanych(10, 7)), new ScriptedChannel());
+                skrypt().psuj(2, bitDanych(10, 7)), skrypt());
 
         // 2. odpowiedź (ACK dla ramki 1): 1 bit w numerze sekwencyjnym
         scenariusz("3. Uszkodzony ACK -> retransmisja -> duplikat", plik, crc,
-                new ScriptedChannel(), new ScriptedChannel().psuj(2, 23));
+                skrypt(), skrypt().psuj(2, 23));
 
         // 1. wysłanie DATA: 2 bity w jednym bajcie danych, 'a' (0110 0001) -> 'b' (0110 0010)
         int[] aNaB = { bitDanych(14, 6), bitDanych(14, 7) };
         scenariusz("4a. Dwa błędy w danych - PARZYSTOŚĆ", plik, parzystosc,
-                new ScriptedChannel().psuj(1, aNaB), new ScriptedChannel());
+                skrypt().psuj(1, aNaB), skrypt());
         scenariusz("4b. Te same dwa błędy - CRC-8", plik, crc,
-                new ScriptedChannel().psuj(1, aNaB), new ScriptedChannel());
+                skrypt().psuj(1, aNaB), skrypt());
 
         // Ramka 1 psuje się (NACK), a w NACK-u 2 bity pola TYP: 0000 0010 (NACK) -> 0000 0001 (ACK).
         // Dwa błędy - parzystość tego nie widzi.
         scenariusz("5. NACK zamieniony w ACK (parzystość)", plik, parzystosc,
-                new ScriptedChannel().psuj(2, bitDanych(10, 7)),
-                new ScriptedChannel().psuj(2, 6, 7));
+                skrypt().psuj(2, bitDanych(10, 7)),
+                skrypt().psuj(2, 6, 7));
 
         scenariusz("6. Kanał BSC, p = 0.003, CRC-8 (losowe błędy w obie strony)", plik, crc,
                 new BscChannel(0.003, 7), new BscChannel(0.003, 8));
@@ -85,7 +84,7 @@ public class StopAndWaitDemo {
         System.out.println(tytul + "   [kod: " + detektor.getName() + "]");
         System.out.println("=".repeat(90));
 
-        ArqSystem arq = new ArqSystem(wPrzod, wTyl, detektor);
+        StopAndWait arq = new StopAndWait(wPrzod, wTyl, detektor);
         arq.setVerbose(true);
         SimulationStats s = arq.transmit(plik);
 
@@ -95,6 +94,8 @@ public class StopAndWaitDemo {
                 + " | wysłane DATA: " + s.framesSent + " (retransmisje: " + s.retransmissions + ")"
                 + " | wykryte: " + s.detectedErrors + " | niewykryte: " + s.undetectedErrors
                 + " | zepsute ACK/NACK: " + s.corruptedAcks + " | zgubione: " + s.lostFrames);
+        System.out.printf(Locale.US, "--- Czas: %d czasów bitu (D = %d) | przepustowość: %.3f | efektywność: %.3f%n",
+                s.elapsedTime, arq.getPropagationDelay(), s.throughput(), s.efficiency());
     }
 
     // 4 ramki, każda wypełniona dokładnie do 53 B, żeby jedna linia tekstu = jedna ramka
@@ -130,31 +131,8 @@ public class StopAndWaitDemo {
         return (Frame.HEADER_SIZE + bajt) * 8 + bit;
     }
 
-    /*
-      Kanał "ze scenariuszem": psuje wskazane bity tylko przy wybranych wywołaniach transmit().
-      psuj(2, 23) = przy DRUGIM przesłaniu przez ten kanał odwróć bit 23.
-      Pozostałe przesłania przechodzą bez zmian.
-    */
-    private static class ScriptedChannel implements Channel {
-        private final Map<Integer, int[]> bledy = new HashMap<>();
-        private int licznik = 0;
-
-        ScriptedChannel psuj(int ktorePrzeslanie, int... bity) {
-            bledy.put(ktorePrzeslanie, bity);
-            return this;
-        }
-
-        @Override
-        public byte[] transmit(byte[] data) {
-            licznik++;
-            byte[] wynik = data.clone();
-            for (int bit : bledy.getOrDefault(licznik, new int[0])) {
-                Channel.flipBit(wynik, bit);
-            }
-            if (bledy.containsKey(licznik)) {
-                System.out.println("      [kanał odwraca bity " + java.util.Arrays.toString(bledy.get(licznik)) + "]");
-            }
-            return wynik;
-        }
+    // Kanał ze scenariuszem (channel.ScriptedChannel) z wypisywaniem, kiedy psuje bity
+    private static ScriptedChannel skrypt() {
+        return new ScriptedChannel().verbose(true);
     }
 }

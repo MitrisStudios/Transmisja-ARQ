@@ -29,13 +29,14 @@ import java.util.Random;
 
   Wyniki:
     - konsola: średnie z przebiegów dla każdej kombinacji,
-    - wyniki/wyniki_saw.csv: jeden wiersz na każdy przebieg.
+    - wyniki/wyniki_saw.csv: jeden wiersz na każdy przebieg
+      (z kolumnami elapsedTime i throughput - model czasu z ArqProtocol).
 
   Uruchomienie: java -cp out app.StopAndWaitExperiment
 
   Jak to jest zbudowane:
     main()         - pętle: kod x kanał zwrotny x p x przebieg; każdy przebieg to
-                     nowy ArqSystem z dwoma BscChannel i jedno wywołanie transmit(),
+                     nowy StopAndWait z dwoma BscChannel i jedno wywołanie transmit(),
     probyTeoria()  - wzór 1/(1-p)^(bity DATA + bity ACK) do porównania z symulacją,
     dodaj()        - sumuje SimulationStats przebiegów, żeby policzyć średnie.
 
@@ -63,11 +64,14 @@ public class StopAndWaitExperiment {
 
         System.out.println("Eksperyment Stop-and-Wait | plik " + ROZMIAR_PLIKU + " B = " + RAMEK_W_PLIKU
                 + " ramek | " + PRZEBIEGI + " przebiegów na punkt | limit prób na ramkę: "
-                + ArqSystem.DEFAULT_MAX_ATTEMPTS);
+                + StopAndWait.DEFAULT_MAX_ATTEMPTS + " | opóźnienie propagacji D = "
+                + StopAndWait.DEFAULT_PROPAGATION_DELAY + " czasów bitu");
         System.out.println("Próby/ramkę: średnia liczba wysłań jednej ramki DATA (1 = bez retransmisji).");
         System.out.println("Teoria: 1 / P(DATA i ACK przeszły bez żadnego przekłamania).");
-        String naglowek = String.format("%-11s | %-9s | %-6s | %-12s | %-12s | %-11s | %-10s | %-8s | %-8s | %s",
-                "Kod", "ACK", "p", "Próby/ramkę", "Teoria", "Efektywność", "Niewykryte", "Zgubione",
+        System.out.println("Efektywność = bity danych / wszystkie wysłane bity;  "
+                + "Przepustowość = bity danych / czas (uwzględnia czekanie na ACK).");
+        String naglowek = String.format("%-11s | %-9s | %-6s | %-12s | %-12s | %-11s | %-13s | %-10s | %-8s | %-8s | %s",
+                "Kod", "ACK", "p", "Próby/ramkę", "Teoria", "Efektywność", "Przepustowość", "Niewykryte", "Zgubione",
                 "Pliki OK", "Ukończone");
         System.out.println(naglowek);
         String linia = "-".repeat(naglowek.length());
@@ -89,7 +93,7 @@ public class StopAndWaitExperiment {
                         for (int przebieg = 0; przebieg < PRZEBIEGI; przebieg++) {
                             BscChannel wPrzod = new BscChannel(p, SEED + 2L * przebieg);
                             BscChannel wTyl = new BscChannel(bezbledne ? 0.0 : p, SEED + 2L * przebieg + 1);
-                            ArqSystem arq = new ArqSystem(wPrzod, wTyl, detektor);
+                            StopAndWait arq = new StopAndWait(wPrzod, wTyl, detektor);
 
                             SimulationStats s = arq.transmit(plik);
                             boolean ok = arq.isFileCorrect(plik);
@@ -107,8 +111,8 @@ public class StopAndWaitExperiment {
                                 ? String.format(Locale.US, "%.3f", (double) suma.framesSent / (RAMEK_W_PLIKU * PRZEBIEGI))
                                 : "-";
                         System.out.printf(Locale.US,
-                                "%-11s | %-9s | %-6.4f | %-12s | %-12.3f | %-11.4f | %-10.2f | %-8.2f | %-8s | %s%n",
-                                detektor.getName(), opisAck, p, proby, teoria, suma.efficiency(),
+                                "%-11s | %-9s | %-6.4f | %-12s | %-12.3f | %-11.4f | %-13.4f | %-10.2f | %-8.2f | %-8s | %s%n",
+                                detektor.getName(), opisAck, p, proby, teoria, suma.efficiency(), suma.throughput(),
                                 (double) suma.undetectedErrors / PRZEBIEGI, (double) suma.lostFrames / PRZEBIEGI,
                                 plikiOk + "/" + PRZEBIEGI, ukonczone + "/" + PRZEBIEGI);
                     }
@@ -153,5 +157,6 @@ public class StopAndWaitExperiment {
         suma.ackBits += s.ackBits;
         suma.corruptedAcks += s.corruptedAcks;
         suma.lostFrames += s.lostFrames;
+        suma.elapsedTime += s.elapsedTime;   // bez tego suma.throughput() byłoby 0
     }
 }

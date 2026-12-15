@@ -19,7 +19,7 @@ import Detection.ErrorDetector;
 
   ROLA W PROJEKCIE - ramka to "koperta", w której wszystko podróżuje przez kanał:
     - FileSplitter    tnie plik na ramki DATA (konstruktor),
-    - ArqSystem       nadawca: toBytes() -> kanał; odbiorca: check()/fromBytes(),
+    - protokoły ARQ   nadawca: toBytes() -> kanał; odbiorca: check()/fromBytes(),
                       odbiorca tworzy też ramki ACK/NACK i odsyła je tą samą drogą,
     - Main, BscExperiment  testują pojedynczą ramkę.
   Kod detekcyjny (ErrorDetector) jest podawany z zewnątrz - ramka nie wie, czy to

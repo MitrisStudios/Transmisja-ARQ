@@ -17,8 +17,8 @@ import java.util.List;
             - poprawny ACK z numerem tej ramki  -> następna ramka,
             - cokolwiek innego (NACK, zepsuta odpowiedź, ACK z innym numerem)
               -> wysyła tę samą ramkę jeszcze raz (retransmisja).
-            W symulacji nie ma prawdziwego czasu, więc "brak poprawnego ACK"
-            = "minął timeout" = od razu retransmisja.
+            "Brak poprawnego ACK" = "minął timeout": nadawca dowiaduje się o porażce
+            w chwili, w której doszłaby odpowiedź, i od razu wysyła ramkę ponownie.
 
   ODBIORCA: pamięta, którego numeru oczekuje (0 albo 1).
             - ramka uszkodzona (fromBytes == null) -> NACK,
@@ -29,17 +29,26 @@ import java.util.List;
 
   Ramki ACK/NACK przechodzą przez osobny kanał zwrotny i też mogą się zepsuć.
 
+  CZAS (model wspólny dla protokołów, opis w ArqProtocol):
+    jedna próba = wysłanie DATA + przelot D + wysłanie ACK/NACK + przelot D
+    np. pełna ramka, CRC-8, D = 1000:  464 + 1000 + 40 + 1000 = 2504 czasów bitu.
+    Przez cały ten czas nadawca czeka - nic innego nie wysyła. Bez błędów przepustowość
+    = 424 / 2504 = 0.17, mimo że efektywność (bez czasu) = 424 / 504 = 0.84.
+    To jest główna wada Stop-and-Wait, którą usuwają protokoły z oknem (Go-Back-N, SR).
+
   ROLA W PROJEKCIE:
     frame.FileSplitter  -> dzieli plik na ramki,
     frame.Frame         -> zamiana ramek na bajty i sprawdzanie ich po odebraniu,
     Detection.*         -> kod detekcyjny podany w konstruktorze (parzystość, CRC-8, ...),
-    channel.*           -> dwa kanały podane w konstruktorze (dowolne: BSC, ręczny, ...),
+    channel.*           -> dwa kanały podane w konstruktorze (dowolne: BSC, GE, ręczny, ...),
     SimulationStats     -> wynik transmit(): liczniki do eksperymentów i CSV.
-  Korzystają z niej: app.StopAndWaitExperiment (wiele przebiegów, statystyki)
-  i app.StopAndWaitDemo (jeden przebieg z logiem, setVerbose(true)).
+  Implementuje ArqProtocol, więc eksperymenty mogą ją porównywać z Go-Back-N i Selective Repeat.
+  Korzystają z niej: app.StopAndWaitExperiment (wiele przebiegów, statystyki),
+  app.StopAndWaitDemo (jeden przebieg z logiem, setVerbose(true)) i eksperyment porównawczy.
+  (Do etapu 2 klasa nazywała się ArqSystem.)
 
   Jak użyć:
-    ArqSystem arq = new ArqSystem(new BscChannel(0.001, 1), new BscChannel(0.001, 2), new Crc8Detector());
+    StopAndWait arq = new StopAndWait(new BscChannel(0.001, 1), new BscChannel(0.001, 2), new Crc8Detector());
     SimulationStats s = arq.transmit(plik);
     boolean ok = arq.isFileCorrect(plik);
 
@@ -47,13 +56,14 @@ import java.util.List;
     NADAWCA -> kanał w przód -> ODBIORCA (sprawdza, decyduje ACK/NACK)
             -> kanał zwrotny -> NADAWCA (następna ramka albo retransmisja)
 */
-public class ArqSystem {
-    public static final int DEFAULT_MAX_ATTEMPTS = 1000;
+public class StopAndWait implements ArqProtocol {
+    // DEFAULT_MAX_ATTEMPTS i DEFAULT_PROPAGATION_DELAY dziedziczone z ArqProtocol
 
     private final Channel forwardChannel;   // nadawca -> odbiorca (DATA)
     private final Channel backwardChannel;  // odbiorca -> nadawca (ACK/NACK)
     private final ErrorDetector detector;
     private final int maxAttempts;          // limit prób jednej ramki (żeby symulacja się nie zawiesiła)
+    private final long propagationDelay;    // opóźnienie propagacji w jedną stronę, w czasach bitu
     private boolean verbose = false;        // wypisywanie przebiegu krok po kroku
 
     // Wszystkie uzgodnione liczniki trafiają do SimulationStats zwracanego przez transmit().
@@ -62,21 +72,36 @@ public class ArqSystem {
     private boolean completed;       // czy cały plik został wysłany (bez przekroczenia limitu prób)
     private byte[] receivedData;     // plik złożony przez odbiorcę
 
-    public ArqSystem(Channel forwardChannel, Channel backwardChannel, ErrorDetector detector) {
-        this(forwardChannel, backwardChannel, detector, DEFAULT_MAX_ATTEMPTS);
+    // Domyślne parametry - ten konstruktor pasuje do ArqProtocol.Factory (StopAndWait::new)
+    public StopAndWait(Channel forwardChannel, Channel backwardChannel, ErrorDetector detector) {
+        this(forwardChannel, backwardChannel, detector, DEFAULT_MAX_ATTEMPTS, DEFAULT_PROPAGATION_DELAY);
     }
 
-    public ArqSystem(Channel forwardChannel, Channel backwardChannel, ErrorDetector detector, int maxAttempts) {
+    public StopAndWait(Channel forwardChannel, Channel backwardChannel, ErrorDetector detector, int maxAttempts) {
+        this(forwardChannel, backwardChannel, detector, maxAttempts, DEFAULT_PROPAGATION_DELAY);
+    }
+
+    public StopAndWait(Channel forwardChannel, Channel backwardChannel, ErrorDetector detector,
+                       int maxAttempts, long propagationDelay) {
         if (forwardChannel == null || backwardChannel == null || detector == null) {
             throw new IllegalArgumentException("Kanały i detektor nie mogą być null.");
         }
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("Limit prób musi być >= 1.");
         }
+        if (propagationDelay < 0) {
+            throw new IllegalArgumentException("Opóźnienie propagacji nie może być ujemne.");
+        }
         this.forwardChannel = forwardChannel;
         this.backwardChannel = backwardChannel;
         this.detector = detector;
         this.maxAttempts = maxAttempts;
+        this.propagationDelay = propagationDelay;
+    }
+
+    @Override
+    public String getName() {
+        return "Stop-and-Wait";
     }
 
     public void setVerbose(boolean verbose) {
@@ -84,10 +109,11 @@ public class ArqSystem {
     }
 
     // Przesyła cały plik protokołem Stop-and-Wait i zwraca statystyki.
+    @Override
     public SimulationStats transmit(byte[] data) {
         resetCounters();
         SimulationStats stats = new SimulationStats();
-        stats.protocol = "Stop-and-Wait";
+        stats.protocol = getName();
         stats.detector = detector.getName();
         if (forwardChannel instanceof BscChannel bsc) {
             stats.p = bsc.getP();      // przy innym kanale (np. ręcznym) p nie ma sensu - zostaje 0
@@ -118,6 +144,7 @@ public class ArqSystem {
                 stats.framesSent++;
                 if (attempt > 1) stats.retransmissions++;
                 stats.totalBits += sent.length * 8L;
+                stats.elapsedTime += sent.length * 8L + propagationDelay;   // wysłanie DATA + przelot
                 byte[] received = forwardChannel.transmit(sent);
 
                 // ---- ODBIORCA ----
@@ -155,6 +182,7 @@ public class ArqSystem {
                 byte[] replyBytes = reply.toBytes(detector);
                 stats.ackBits += replyBytes.length * 8L;
                 stats.totalBits += replyBytes.length * 8L;
+                stats.elapsedTime += replyBytes.length * 8L + propagationDelay;   // wysłanie ACK/NACK + przelot
                 Frame answer = Frame.fromBytes(backwardChannel.transmit(replyBytes), detector);
 
                 // ---- NADAWCA ----
@@ -182,6 +210,7 @@ public class ArqSystem {
     }
 
     // Czy odbiorca złożył dokładnie ten plik, który był wysłany
+    @Override
     public boolean isFileCorrect(byte[] original) {
         return receivedData != null && Arrays.equals(receivedData, original);
     }
@@ -198,6 +227,8 @@ public class ArqSystem {
 
     // Wyniki spoza SimulationStats (dotyczą ostatniego wywołania transmit)
     public int getDetectedByHeader() { return detectedByHeader; }
+    @Override
     public boolean isCompleted()     { return completed; }
+    public long getPropagationDelay() { return propagationDelay; }
     public byte[] getReceivedData()  { return receivedData == null ? null : receivedData.clone(); }
 }

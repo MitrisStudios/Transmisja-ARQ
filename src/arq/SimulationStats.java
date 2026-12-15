@@ -24,10 +24,28 @@ public class SimulationStats {
     public int lostFrames;
 
     /**
+     * Model czasu (etap 3, dopisane w kroku 0 przez osobę A).
+     * Czas całej transmisji w "czasach bitu": od pierwszego wysłanego bitu do odebrania
+     * ostatniego potwierdzenia przez nadawcę. Wysłanie ramki n-bitowej trwa n,
+     * przelot sygnału w jedną stronę trwa tyle, ile opóźnienie propagacji protokołu.
+     * 0 = przebieg bez modelu czasu (np. eksperyment BSC na jednej ramce).
+     */
+    public long elapsedTime;
+
+    /**
      * Efektywność transmisji: stosunek bitów użytecznych do wszystkich przesłanych bitów.
      */
     public double efficiency() {
         return totalBits == 0 ? 0.0 : usefulBits / (double) totalBits;
+    }
+
+    /**
+     * Przepustowość: bity użyteczne na jednostkę czasu (czas bitu), od 0 do 1.
+     * W odróżnieniu od efficiency() uwzględnia czas, w którym łącze stoi bezczynnie
+     * (np. nadawca Stop-and-Wait czeka na ACK) - to pokazuje przewagę protokołów z oknem.
+     */
+    public double throughput() {
+        return elapsedTime == 0 ? 0.0 : usefulBits / (double) elapsedTime;
     }
 
     /**
@@ -52,6 +70,7 @@ public class SimulationStats {
         System.out.println("Uszkodzone ACK:     " + corruptedAcks + " | Utracone ramki: " + lostFrames);
         System.out.printf(Locale.US, "Efektywność:        %.6f%n", efficiency());
         System.out.printf(Locale.US, "Odsetek niewykr.:   %.6f%n", undetectedRate());
+        System.out.printf(Locale.US, "Czas transmisji:    %d (przepustowość: %.6f)%n", elapsedTime, throughput());
         System.out.println("============================");
     }
 
@@ -61,7 +80,7 @@ public class SimulationStats {
     public static String csvHeader() {
         return "detector,p,protocol,totalBits,usefulBits,framesSent,retransmissions,"
                 + "detectedErrors,undetectedErrors,ackBits,corruptedAcks,lostFrames,"
-                + "efficiency,undetectedRate";
+                + "efficiency,undetectedRate,elapsedTime,throughput";
     }
 
     /**
@@ -69,10 +88,10 @@ public class SimulationStats {
      */
     public String toCsvRow() {
         return String.format(Locale.US,
-                "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.6f,%.6f",
+                "%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.6f,%.6f,%d,%.6f",
                 detector, p, protocol,
                 totalBits, usefulBits, framesSent, retransmissions,
                 detectedErrors, undetectedErrors, ackBits, corruptedAcks, lostFrames,
-                efficiency(), undetectedRate());
+                efficiency(), undetectedRate(), elapsedTime, throughput());
     }
 }
