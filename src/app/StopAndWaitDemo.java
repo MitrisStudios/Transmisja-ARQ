@@ -27,6 +27,7 @@ import java.util.Locale;
   Jak to jest zbudowane:
     main()            - definicje scenariuszy: kod + kanał w przód + kanał zwrotny,
     scenariusz()      - uruchamia StopAndWait z logiem (setVerbose) i wypisuje podsumowanie,
+    wypiszLegende()   - na początku: co znaczą linie logu i pola wyników (wspólna część w app.Legenda),
     przygotujPlik()   - 4 linie tekstu, każda dopełniona do 53 B = dokładnie jedna ramka,
     skrypt()          - kanał channel.ScriptedChannel z wypisywaniem: psuje bity tylko przy
                         wybranym przesłaniu (psuj(2, 23) = przy 2. przesłaniu odwróć bit 23).
@@ -48,6 +49,7 @@ public class StopAndWaitDemo {
         System.out.println("Plik do wysłania (" + plik.length + " B, " + RAMEK + " ramki po "
                 + Frame.PAYLOAD_SIZE + " B):");
         wypiszPlik(plik);
+        wypiszLegende();
 
         scenariusz("1. Bez błędów", plik, crc,
                 skrypt(), skrypt());
@@ -96,6 +98,23 @@ public class StopAndWaitDemo {
                 + " | zepsute ACK/NACK: " + s.corruptedAcks + " | zgubione: " + s.lostFrames);
         System.out.printf(Locale.US, "--- Czas: %d czasów bitu (D = %d) | przepustowość: %.3f | efektywność: %.3f%n",
                 s.elapsedTime, arq.getPropagationDelay(), s.throughput(), s.efficiency());
+    }
+
+    // Legenda logu Stop-and-Wait + wspólna legenda pól wyników (klasa Legenda)
+    private static void wypiszLegende() {
+        Legenda.wypiszNaglowek("LEGENDA - log przebiegu Stop-and-Wait");
+        Legenda.pole("Ramka 1 (seq 1, ..)", "nadawca zaczyna wysyłać kolejną ramkę pliku; seq = numer w nagłówku (0/1)");
+        Legenda.pole("próba 2:",          "które z kolei wysłanie tej ramki (próba 2+ = retransmisja)");
+        Legenda.pole("odbiorca - ...",    "co zrobił odbiorca z ramką, która do niego doszła:");
+        Legenda.podpole("przyjęta -> ACK s",    "dane zapisane, potwierdzenie ramki s");
+        Legenda.podpole("uszkodzona -> NACK s", "błąd wykryty (kod albo nagłówek), prośba o powtórkę");
+        Legenda.podpole("duplikat",             "ramka już przyjęta (zgubił się ACK) - dane pominięte,");
+        Legenda.podpole("",                     "ACK wysłany ponownie");
+        Legenda.pole("nadawca - ...",     "co zrobił nadawca z odpowiedzią: następna ramka albo retransmisja");
+        Legenda.pole("[kanał odwraca bity]", "w tym przesłaniu kanał przekłamał podane bity (numeracja od 0)");
+        Legenda.pole("NIEWYKRYTY BŁĄD!",  "odbiorca przyjął ramkę, która różni się od wysłanej");
+        Legenda.pole("ramka zgubiona!",   "nadawca poszedł dalej, choć odbiorca ramki nie przyjął");
+        Legenda.wypiszPolaWynikow();
     }
 
     // 4 ramki, każda wypełniona dokładnie do 53 B, żeby jedna linia tekstu = jedna ramka
