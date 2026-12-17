@@ -1,10 +1,13 @@
 package app;
 
 /*
-  Legenda wypisywana na początku dem (StopAndWaitDemo, SlidingWindowDemo),
-  zanim pojawią się wyniki: co znaczą pola w linijkach podsumowania
-  "--- Plik poprawny: ... | wysłane DATA: ..." oraz "--- Czas: ...".
-  Legendę LOGU (linie przebiegu) każde demo wypisuje samo, bo protokoły logują inaczej.
+  Wspólne kawałki legend wypisywanych przed wynikami każdego programu z pakietu app:
+    wypiszPolaWynikow()      - pola podsumowania przebiegu w demach
+                               (StopAndWaitDemo, SlidingWindowDemo),
+    wypiszKolumnyProtokolow() - kolumny tabel wspólne dla eksperymentów z całym plikiem
+                               (StopAndWaitExperiment, ProtocolExperiment).
+  Rzeczy specyficzne (log protokołu, kolumny tylko jednego programu) każdy program
+  dopisuje sam w swojej metodzie wypiszLegende(), używając pole()/podpole().
 */
 final class Legenda {
 
@@ -37,6 +40,23 @@ final class Legenda {
         pole("",                  "uwzględnia czekanie na ACK, więc rozróżnia protokoły");
         pole("efektywność",       "bity danych pliku / wszystkie wysłane bity (0..1) - ile bitów się");
         pole("",                  "\"opłaciło\" (bez nagłówków, sum kontrolnych, ACK-ów i powtórek); nie zależy od czasu");
+    }
+
+    // Kolumny tabel eksperymentów, w których protokół przesyła cały plik wiele razy (przebiegi)
+    static void wypiszKolumnyProtokolow(int ramekWPliku, int przebiegi) {
+        pole("Próby/ramkę",   "średnio ile razy wysłano jedną ramkę DATA = wysłane DATA / " + ramekWPliku + " ramek");
+        pole("",              "(1.000 = bez retransmisji); \"-\" gdy któryś przebieg nie doszedł do końca");
+        pole("Efektywność",   "bity danych pliku / wszystkie wysłane bity (0..1) - ile bitów się");
+        pole("",              "\"opłaciło\" (bez nagłówków, sum kontrolnych, ACK-ów i powtórek)");
+        pole("Przepustowość", "bity danych pliku / czas transmisji (0..1) - uwzględnia też czekanie");
+        pole("",              "na ACK, więc to ona pokazuje różnicę między protokołami");
+        pole("Niewykryte",    "średnio na jeden plik: ramki DATA przyjęte mimo przekłamania");
+        pole("",              "(kod detekcyjny nie zauważył błędu - do pliku trafiły złe dane)");
+        pole("Zgubione",      "średnio na jeden plik: ramki uznane przez nadawcę za dostarczone,");
+        pole("",              "których odbiorca nie przyjął (niewykryty błąd w ACK)");
+        pole("Pliki OK",      "w ilu z " + przebiegi + " przebiegów odbiorca złożył plik identyczny z wysłanym");
+        pole("Ukończone",     "w ilu z " + przebiegi + " przebiegów transmisja doszła do końca pliku");
+        pole("",              "(nie przekroczono limitu " + arq.ArqProtocol.DEFAULT_MAX_ATTEMPTS + " prób jednej ramki)");
     }
 
     // Jedna linia legendy: nazwa pola wyrównana do lewej, opis obok

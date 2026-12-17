@@ -37,6 +37,7 @@ import java.util.Random;
   Jak to jest zbudowane:
     main()         - pętle: kod x kanał zwrotny x p x przebieg; każdy przebieg to
                      nowy StopAndWait z dwoma BscChannel i jedno wywołanie transmit(),
+    wypiszLegende() - przed tabelą: co znaczą kolumny,
     probyTeoria()  - wzór 1/(1-p)^(bity DATA + bity ACK) do porównania z symulacją,
     dodaj()        - sumuje SimulationStats przebiegów, żeby policzyć średnie.
 
@@ -66,10 +67,8 @@ public class StopAndWaitExperiment {
                 + " ramek | " + PRZEBIEGI + " przebiegów na punkt | limit prób na ramkę: "
                 + StopAndWait.DEFAULT_MAX_ATTEMPTS + " | opóźnienie propagacji D = "
                 + StopAndWait.DEFAULT_PROPAGATION_DELAY + " czasów bitu");
-        System.out.println("Próby/ramkę: średnia liczba wysłań jednej ramki DATA (1 = bez retransmisji).");
-        System.out.println("Teoria: 1 / P(DATA i ACK przeszły bez żadnego przekłamania).");
-        System.out.println("Efektywność = bity danych / wszystkie wysłane bity;  "
-                + "Przepustowość = bity danych / czas (uwzględnia czekanie na ACK).");
+        wypiszLegende();
+        System.out.println();
         String naglowek = String.format("%-11s | %-9s | %-6s | %-12s | %-12s | %-11s | %-13s | %-10s | %-8s | %-8s | %s",
                 "Kod", "ACK", "p", "Próby/ramkę", "Teoria", "Efektywność", "Przepustowość", "Niewykryte", "Zgubione",
                 "Pliki OK", "Ukończone");
@@ -121,8 +120,20 @@ public class StopAndWaitExperiment {
             }
         }
 
-        System.out.println("Niewykryte / Zgubione: średnio na jeden przebieg (jeden plik).");
         System.out.println("Zapisano wyniki do pliku: " + SCIEZKA_CSV.toAbsolutePath());
+    }
+
+    // Legenda kolumn tabeli - wypisywana przed wynikami (wspólne kolumny w app.Legenda)
+    private static void wypiszLegende() {
+        Legenda.wypiszNaglowek("LEGENDA - cały plik przesłany Stop-and-Wait, " + PRZEBIEGI
+                + " przebiegów na wiersz (wartości średnie)");
+        Legenda.pole("Kod",     "kod detekcyjny w ramkach DATA i ACK/NACK");
+        Legenda.pole("ACK",     "kanał zwrotny: BSC = ACK/NACK psuje się z tym samym p,");
+        Legenda.pole("",        "bezbledny = ACK nigdy się nie psuje (koszt samych błędów DATA)");
+        Legenda.pole("p",       "BER kanału - prawdopodobieństwo przekłamania każdego bitu");
+        Legenda.pole("Teoria",  "Próby/ramkę ze wzoru 1 / (1-p)^(bity DATA + bity ACK)");
+        Legenda.pole("",        "= 1 / P(DATA i ACK przeszły bez przekłamania)");
+        Legenda.wypiszKolumnyProtokolow(RAMEK_W_PLIKU, PRZEBIEGI);
     }
 
     /*

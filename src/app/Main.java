@@ -24,6 +24,7 @@ import java.util.List;
 
   Części pliku:
     wczytajDane()   - skąd biorą się dane (dane.txt albo tekst domyślny, maks. 53 B),
+    wypiszLegende() - przed tabelą: co znaczą kolumny i werdykty,
     mapaBitow()     - które numery bitów należą do którego pola ramki,
     scenariusze()   - lista testów: CO psujemy (pozycje liczone względem pól ramki),
     testuj()        - JAK testujemy jeden scenariusz (kroki 1-4 powyżej).
@@ -54,6 +55,7 @@ public class Main {
             System.out.println("Dane krótsze niż " + MIN_DANYCH_DLA_127 + " B - pomijam scenariusz "
                     + "\"2 bity odległe o 127\" (oba bity muszą trafić w dane).");
         }
+        wypiszLegende();
         System.out.println();
 
         System.out.printf("%-12s | %-42s | %-14s | %-18s | %s%n",
@@ -66,6 +68,24 @@ public class Main {
             }
             System.out.println("-".repeat(125));
         }
+    }
+
+    // Co znaczą kolumny tabeli i możliwe werdykty - wypisywane przed tabelą
+    private static void wypiszLegende() {
+        Legenda.wypiszNaglowek("LEGENDA - test detekcji: jedna ramka, kanał psuje WSKAZANE bity");
+        Legenda.pole("Kod",               "kod detekcyjny, którym liczona jest suma kontrolna ramki");
+        Legenda.pole("Scenariusz [bity]", "co psujemy + numery odwróconych bitów (mapa bitów powyżej);");
+        Legenda.pole("",                  "[32-39] = ciąg kolejnych bitów");
+        Legenda.pole("Zmienione bity",    "ile bitów ramki faktycznie różni się po przejściu przez kanał");
+        Legenda.pole("Wynik",             "co stwierdził odbiorca:");
+        Legenda.podpole("OK",                 "nic nie zepsuto i ramka została przyjęta");
+        Legenda.podpole("WYKRYTO (kod)",      "suma kontrolna się nie zgadza - błąd złapał kod");
+        Legenda.podpole("WYKRYTO (nagłówek)", "kod przepuścił, ale pola nagłówka są niespójne");
+        Legenda.podpole("",                   "(np. DŁUGOŚĆ nie pasuje do liczby bajtów)");
+        Legenda.podpole("NIEWYKRYTY",         "zepsuta ramka przyjęta jako poprawna");
+        Legenda.podpole("BŁĄD IMPLEMENTACJI", "dobra ramka odrzucona - nie powinno się zdarzyć");
+        Legenda.pole("Tekst przyjęty...", "dane, które odbiorca zapisałby do pliku; \"(odrzucona)\" = ramka");
+        Legenda.pole("",                  "odrzucona; przy NIEWYKRYTY widać tu zepsute znaki ('?' = znak sterujący)");
     }
 
     // Scenariusz = nazwa + numery bitów, które kanał ma odwrócić

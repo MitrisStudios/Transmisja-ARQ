@@ -32,6 +32,8 @@ public class BscExperiment {
         Files.createDirectories(SCIEZKA_CSV.getParent());
 
         System.out.println("Eksperyment BSC | Wiadomość: \"" + WIADOMOSC + "\" (" + dane.length + " B) | Próby N = " + PROBY);
+        wypiszLegende();
+        System.out.println();
         System.out.printf("%-11s | %-7s | %-4s | %-10s | %-10s | %-12s | %-12s%n",
                 "Detektor", "p", "n", "OK (sym.)", "OK (teor.)", "Niewykr. cał.", "Niewykr./błędne");
         System.out.println("-".repeat(82));
@@ -67,6 +69,22 @@ public class BscExperiment {
         }
 
         System.out.println("Zapisano wyniki eksperymentu do pliku: " + SCIEZKA_CSV.toAbsolutePath());
+    }
+
+    /**
+     * Legenda kolumn tabeli - wypisywana przed wynikami.
+     */
+    private static void wypiszLegende() {
+        Legenda.wypiszNaglowek("LEGENDA - ta sama ramka wysłana " + PROBY + " razy przez kanał BSC (bez protokołu ARQ)");
+        Legenda.pole("Detektor",        "kod detekcyjny dołączony do ramki");
+        Legenda.pole("p",               "BER kanału - prawdopodobieństwo przekłamania każdego bitu");
+        Legenda.pole("n",               "długość ramki w bitach (nagłówek + dane + suma kontrolna)");
+        Legenda.pole("OK (sym.)",       "odsetek ramek, które przeszły bez ŻADNEGO przekłamania (symulacja)");
+        Legenda.pole("OK (teor.)",      "to samo ze wzoru (1-p)^n - powinno być bliskie OK (sym.)");
+        Legenda.pole("Niewykr. cał.",   "niewykryte / wszystkie wysłane ramki - jak często do odbiorcy");
+        Legenda.pole("",                "trafia zepsuta ramka przyjęta jako dobra");
+        Legenda.pole("Niewykr./błędne", "niewykryte / ramki z przekłamaniem - jaką część błędów kod");
+        Legenda.pole("",                "przepuszcza (0 = łapie wszystko; resztę błędów odrzuca kod albo kontrola nagłówka)");
     }
 
     private static SimulationStats uruchomDlaParametrow(byte[] dane, ErrorDetector detektor, double p) {

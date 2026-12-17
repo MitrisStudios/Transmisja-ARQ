@@ -4,6 +4,8 @@ import Detection.Crc8Detector;
 import Detection.ErrorDetector;
 import Detection.ParityDetector;
 import arq.ArqProtocol;
+import arq.GoBackN;
+import arq.SelectiveRepeat;
 import arq.SimulationStats;
 import arq.StopAndWait;
 import channel.BscChannel;
@@ -22,7 +24,7 @@ import java.util.Random;
 
 /**
  * Eksperyment porównawczy protokołów ARQ, modeli kanałów oraz kodów detekcyjnych (zadanie B3).
- * Porównuje działanie protokołów (Stop-and-Wait, docelowo także Go-Back-N i Selective Repeat)
+ * Porównuje działanie protokołów (Stop-and-Wait, Go-Back-N i Selective Repeat)
  * w kanale bezpamięciowym BSC oraz kanale z błędami grupowymi Gilberta-Elliotta
  * przy tym samym średnim BER, zapisując uśrednione wyniki w konsoli i szczegółowe dane w CSV.
  */
@@ -46,8 +48,8 @@ public class ProtocolExperiment {
 
         ArqProtocol.Factory[] protokoly = {
                 StopAndWait::new,
-                // GoBackN::new,         // odkomentować, gdy osoba A doda Go-Back-N
-                // SelectiveRepeat::new, // odkomentować, gdy osoba A doda Selective Repeat
+                GoBackN::new,
+                SelectiveRepeat::new,
         };
 
         String[] typyKanalow = {"BSC", "GE"};
@@ -58,6 +60,8 @@ public class ProtocolExperiment {
         System.out.println("Eksperyment porównawczy ARQ | plik: " + ROZMIAR_PLIKU + " B ("
                 + RAMEK_W_PLIKU + " ramek) | przebiegi: " + PRZEBIEGI
                 + " | GE(pBad=" + GE_P_BAD + ", L=" + (int) GE_MEAN_BAD_LENGTH + ")");
+        wypiszLegende();
+        System.out.println();
 
         String naglowek = String.format(
                 "%-16s | %-5s | %-11s | %-7s | %-11s | %-11s | %-11s | %-12s | %-10s | %-8s | %-8s | %s",
@@ -78,6 +82,7 @@ public class ProtocolExperiment {
                             int plikiOk = 0;
                             int ukonczone = 0;
                             String nazwaProtokolu = "";
+                            boolean teoriaPasuje = true;
 
                             for (int przebieg = 0; przebieg < PRZEBIEGI; przebieg++) {
                                 long seedPrzod = SEED + 2L * przebieg;
@@ -88,6 +93,7 @@ public class ProtocolExperiment {
 
                                 ArqProtocol protokol = fabryka.create(wPrzod, wTyl, detektor);
                                 nazwaProtokolu = protokol.getName();
+                                teoriaPasuje = !(protokol instanceof GoBackN);
 
                                 SimulationStats s = protokol.transmit(plik);
                                 s.p = ber;
@@ -118,7 +124,9 @@ public class ProtocolExperiment {
                                     (double) suma.framesSent / (RAMEK_W_PLIKU * PRZEBIEGI))
                                     : "-";
 
-                            String teoriaTekst = "BSC".equals(typKanalu)
+                            // Wzór zakłada, że błąd kosztuje 1 powtórkę tej samej ramki - prawda dla S&W i SR.
+                            // GBN po błędzie powtarza też wszystkie ramki wysłane później (~6), więc dla niego "-".
+                            String teoriaTekst = "BSC".equals(typKanalu) && teoriaPasuje
                                     ? String.format(Locale.US, "%.3f",
                                     probyTeoriaBsc(plik.length, detektor, ber))
                                     : "-";
@@ -147,6 +155,29 @@ public class ProtocolExperiment {
         System.out.println("Zapisano szczegółowe wyniki przebiegów do pliku: " + SCIEZKA_CSV.toAbsolutePath());
     }
 
+    /**
+     * Legenda kolumn tabeli - wypisywana przed wynikami (wspólne kolumny w app.Legenda).
+     */
+    private static void wypiszLegende() {
+        Legenda.wypiszNaglowek("LEGENDA - cały plik przesłany każdym protokołem, " + PRZEBIEGI
+                + " przebiegów na wiersz (wartości średnie)");
+        Legenda.pole("Protokół",    "Stop-and-Wait (okno 1), Go-Back-N (okno " + GoBackN.DEFAULT_WINDOW_SIZE
+                + "), Selective Repeat (okno " + SelectiveRepeat.DEFAULT_WINDOW_SIZE + ")");
+        Legenda.pole("Kanał",       "ten sam typ w obie strony (DATA i ACK/NACK):");
+        Legenda.podpole("BSC", "każdy bit psuje się niezależnie z prawdop. BER");
+        Legenda.podpole("GE",  "Gilbert-Elliott: błędy seriami - stan zły psuje bit");
+        Legenda.podpole("",    "z p=" + GE_P_BAD + ", średnio trwa " + (int) GE_MEAN_BAD_LENGTH
+                + " bitów; stan dobry bez błędów");
+        Legenda.pole("Kod",         "kod detekcyjny w ramkach DATA i ACK/NACK");
+        Legenda.pole("BER",         "średnie prawdopodobieństwo przekłamania bitu (dla GE: uśrednione");
+        Legenda.pole("",            "po stanach, więc oba kanały psują średnio tyle samo bitów)");
+        Legenda.pole("Teoria(BSC)", "Próby/ramkę ze wzoru 1 / (1-p)^(bity DATA + ACK) - zakłada, że błąd");
+        Legenda.pole("",            "kosztuje 1 powtórkę tej samej ramki: pasuje do S&W i SR; GBN powtarza");
+        Legenda.pole("",            "całą paczkę ramek, a GE ma błędy seriami - wtedy \"-\"");
+        Legenda.pole("Przepustow.", "= Przepustowość poniżej");
+        Legenda.wypiszKolumnyProtokolow(RAMEK_W_PLIKU, PRZEBIEGI);
+    }
+
     private static Channel utworzKanal(String typKanalu, double ber, long seed) {
         if ("BSC".equals(typKanalu)) {
             return new BscChannel(ber, seed);
@@ -160,6 +191,9 @@ public class ProtocolExperiment {
     /**
      * Teoretyczna średnia liczba wysłań ramki DATA dla kanału BSC
      * (przy założeniu idealnej detekcji błędów).
+     * Rozkład geometryczny: każda nieudana wymiana DATA+ACK = jedna powtórka tej samej ramki.
+     * Pasuje do Stop-and-Wait i Selective Repeat; NIE do Go-Back-N, który po błędzie
+     * powtarza także ramki wysłane po zepsutej (dla GBN kolumna pokazuje "-").
      */
     private static double probyTeoriaBsc(int dlugoscPliku, ErrorDetector detektor, double p) {
         int bajtySumy = (detektor.getChecksumBits() + 7) / 8;
